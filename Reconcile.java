@@ -1,4 +1,5 @@
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -37,7 +38,7 @@ public class Reconcile {
             String pid = row.get("payment_id");
             if (!settled.containsKey(pid)) {
                 results.put(pid, "missing_at_bank");
-            } else if (Double.parseDouble(row.get("amount")) == settled.get(pid)) {
+            } else if (toCents(row.get("amount")) == settled.get(pid)) {
                 results.put(pid, "matched");
             } else {
                 results.put(pid, "amount_mismatch");
@@ -48,6 +49,11 @@ public class Reconcile {
             results.putIfAbsent(pid, "not_in_ledger");
         }
         return results;
+    }
+
+    /** Dollars as text (like "19.99") to exact cents (1999). BigDecimal avoids double rounding errors. */
+    static long toCents(String dollars) {
+        return new BigDecimal(dollars).movePointRight(2).longValueExact();
     }
 
     static List<Map<String, String>> load(String name) throws IOException {
