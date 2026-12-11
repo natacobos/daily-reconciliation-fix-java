@@ -20,11 +20,16 @@ import java.util.TreeMap;
  */
 public class Reconcile {
 
-    /** Cents the bank settled for each payment: {payment_id: cents}. Adds up the CREDIT lines. */
+    /**
+     * Cents the bank settled for each payment: {payment_id: cents}. Adds up the CREDIT lines.
+     * The bank sometimes sends the same line twice: a trace_id is the same money, so it counts once.
+     * Different trace_ids for one payment are separate parts and all count.
+     */
     static Map<String, Long> settledCents(List<Map<String, String>> bank) {
         Map<String, Long> settled = new HashMap<>();
+        Set<String> seenTraces = new HashSet<>();
         for (Map<String, String> row : bank) {
-            if (row.get("type").equals("CREDIT")) {
+            if (row.get("type").equals("CREDIT") && seenTraces.add(row.get("trace_id"))) {
                 String pid = row.get("payment_id");
                 settled.merge(pid, Long.parseLong(row.get("amount_cents")), Long::sum);
             }

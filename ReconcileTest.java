@@ -35,11 +35,37 @@ public class ReconcileTest {
                         bankRow("T-3", "P-2", "5000", "CREDIT")),
                 "P-2", "matched");
 
+        // P3: the bank sent the same line twice (same trace_id, like T-5007 for P-1007).
+        // The same trace number is the same money and must be counted once.
+        assertEquals("P3: same trace_id sent twice is counted once",
+                Map.of("P-7", 250000L),
+                Reconcile.settledCents(List.of(
+                        bankRow("T-7", "P-7", "250000", "CREDIT"), bankRow("T-7", "P-7", "250000", "CREDIT"))));
+        // Two different trace numbers for one payment are two real parts: both count.
+        assertEquals("P3: two different trace_ids for one payment both count",
+                Map.of("P-8", 3000L),
+                Reconcile.settledCents(List.of(
+                        bankRow("T-10", "P-8", "1000", "CREDIT"), bankRow("T-11", "P-8", "2000", "CREDIT"))));
+        // End to end, as in today's report: P-1007 is 2500.00 in the ledger, sent twice by the bank.
+        check("P3: payment with a duplicated bank line is matched",
+                List.of(ledgerRow("P-7", "2500.00")),
+                List.of(bankRow("T-7", "P-7", "250000", "CREDIT"), bankRow("T-7", "P-7", "250000", "CREDIT")),
+                "P-7", "matched");
+
         if (failures > 0) {
             System.out.println(failures + " test(s) failed");
             System.exit(1);
         }
         System.out.println("all tests passed");
+    }
+
+    static void assertEquals(String name, Object expected, Object actual) {
+        if (expected.equals(actual)) {
+            System.out.println("PASS  " + name);
+        } else {
+            failures++;
+            System.out.println("FAIL  " + name + ": expected " + expected + ", got " + actual);
+        }
     }
 
     static void assertResult(String name, String ledgerDollars, String bankCents, String expected) {
