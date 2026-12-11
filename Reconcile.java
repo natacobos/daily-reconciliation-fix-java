@@ -1,10 +1,13 @@
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -17,11 +20,16 @@ import java.util.TreeMap;
  */
 public class Reconcile {
 
-    /** Cents the bank settled for each payment: {payment_id: cents}. Adds up the CREDIT lines. */
+    /**
+     * Cents the bank settled for each payment: {payment_id: cents}. Adds up the CREDIT lines.
+     * The bank sometimes sends the same line twice: a trace_id is the same money, so it counts once.
+     * Different trace_ids for one payment are separate parts and all count.
+     */
     static Map<String, Long> settledCents(List<Map<String, String>> bank) {
         Map<String, Long> settled = new HashMap<>();
+        Set<String> seenTraces = new HashSet<>();
         for (Map<String, String> row : bank) {
-            if (row.get("type").equals("CREDIT")) {
+            if (row.get("type").equals("CREDIT") && seenTraces.add(row.get("trace_id"))) {
                 String pid = row.get("payment_id");
                 settled.merge(pid, Long.parseLong(row.get("amount_cents")), Long::sum);
             }
@@ -32,12 +40,20 @@ public class Reconcile {
     /** Return {payment_id: result}. Results: matched, amount_mismatch, returned, missing_at_bank, not_in_ledger. */
     static Map<String, String> reconcile(List<Map<String, String>> ledger, List<Map<String, String>> bank) {
         Map<String, Long> settled = settledCents(bank);
+        // Payments the customer's bank sent back. settledCents() only adds up CREDIT lines, so look here.
+        Set<String> returned = new HashSet<>();
+        for (Map<String, String> row : bank) {
+            if (row.get("type").equals("RETURN")) returned.add(row.get("payment_id"));
+        }
         Map<String, String> results = new TreeMap<>();
         for (Map<String, String> row : ledger) {
             String pid = row.get("payment_id");
-            if (!settled.containsKey(pid)) {
+            // Checked first: a returned payment's CREDIT still matches the ledger amount.
+            if (returned.contains(pid)) {
+                results.put(pid, "returned");
+            } else if (!settled.containsKey(pid)) {
                 results.put(pid, "missing_at_bank");
-            } else if (Double.parseDouble(row.get("amount")) == settled.get(pid)) {
+            } else if (toCents(row.get("amount")) == settled.get(pid)) {
                 results.put(pid, "matched");
             } else {
                 results.put(pid, "amount_mismatch");
@@ -48,6 +64,11 @@ public class Reconcile {
             results.putIfAbsent(pid, "not_in_ledger");
         }
         return results;
+    }
+
+    /** Dollars as text (like "19.99") to exact cents (1999). BigDecimal avoids double rounding errors. */
+    static long toCents(String dollars) {
+        return new BigDecimal(dollars).movePointRight(2).longValueExact();
     }
 
     static List<Map<String, String>> load(String name) throws IOException {
