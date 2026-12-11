@@ -22,6 +22,19 @@ public class ReconcileTest {
         // A real one-cent difference must still be a mismatch.
         assertResult("P1: 19.99 dollars vs 1998 cents", "19.99", "1998", "amount_mismatch");
 
+        // P2: a payment with a RETURN line came back from the customer's bank and must show "returned",
+        // even though its CREDIT amount matches the ledger (that is what hides it, as with P-1004 today).
+        check("P2: CREDIT then RETURN is returned",
+                List.of(ledgerRow("P-1", "1200.00")),
+                List.of(bankRow("T-1", "P-1", "120000", "CREDIT"), bankRow("T-2", "P-1", "120000", "RETURN")),
+                "P-1", "returned");
+        // A RETURN for one payment must not mark another payment as returned.
+        check("P2: payment without RETURN stays matched",
+                List.of(ledgerRow("P-1", "50.00"), ledgerRow("P-2", "50.00")),
+                List.of(bankRow("T-1", "P-1", "5000", "CREDIT"), bankRow("T-2", "P-1", "5000", "RETURN"),
+                        bankRow("T-3", "P-2", "5000", "CREDIT")),
+                "P-2", "matched");
+
         if (failures > 0) {
             System.out.println(failures + " test(s) failed");
             System.exit(1);
@@ -30,12 +43,21 @@ public class ReconcileTest {
     }
 
     static void assertResult(String name, String ledgerDollars, String bankCents, String expected) {
-        List<Map<String, String>> ledger = List.of(
-                Map.of("payment_id", "P-1", "amount", ledgerDollars, "status", "sent"));
-        List<Map<String, String>> bank = List.of(
-                Map.of("trace_id", "T-1", "payment_id", "P-1", "amount_cents", bankCents, "type", "CREDIT"));
+        check(name, List.of(ledgerRow("P-1", ledgerDollars)),
+                List.of(bankRow("T-1", "P-1", bankCents, "CREDIT")), "P-1", expected);
+    }
 
-        String actual = Reconcile.reconcile(ledger, bank).get("P-1");
+    static Map<String, String> ledgerRow(String pid, String dollars) {
+        return Map.of("payment_id", pid, "amount", dollars, "status", "sent");
+    }
+
+    static Map<String, String> bankRow(String trace, String pid, String cents, String type) {
+        return Map.of("trace_id", trace, "payment_id", pid, "amount_cents", cents, "type", type);
+    }
+
+    static void check(String name, List<Map<String, String>> ledger, List<Map<String, String>> bank,
+                      String pid, String expected) {
+        String actual = Reconcile.reconcile(ledger, bank).get(pid);
         if (expected.equals(actual)) {
             System.out.println("PASS  " + name);
         } else {
